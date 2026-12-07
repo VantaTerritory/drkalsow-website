@@ -5,9 +5,10 @@ import { siteConfig } from "@/lib/site-config";
 import { Eyebrow } from "@/components/ui/eyebrow";
 import { CallLink } from "@/components/ui/call-link";
 import { CONSULT_TYPES, HONEYPOT_FIELD, REFERRAL_SOURCES } from "@/lib/contact/form-options";
+import { currentAttribution } from "@/lib/contact/attribution";
 
 type Status = "idle" | "sending" | "error";
-type Errors = Partial<Record<"firstName" | "lastName" | "email" | "phone" | "referral", string>>;
+type Errors = Partial<Record<"firstName" | "lastName" | "email" | "phone", string>>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -41,7 +42,6 @@ export function ConsultationForm({
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState("");
-
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -53,7 +53,6 @@ export function ConsultationForm({
     if (!EMAIL.test(data.email?.trim() ?? "")) next.email = "Please enter a valid email address.";
     // Loose on purpose: patients travel in, so international formats must pass.
     if ((data.phone?.replace(/\D/g, "") ?? "").length < 7) next.phone = "Please enter a phone number.";
-    if (!data.referral) next.referral = "Please choose an option.";
 
     setErrors(next);
     if (Object.keys(next).length > 0) {
@@ -67,7 +66,9 @@ export function ConsultationForm({
       const res = await fetch("/api/consultation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        // Session attribution travels only to our own endpoint, which computes
+        // the detected source itself. `referral` (declared) stays a separate field.
+        body: JSON.stringify({ ...data, attribution: currentAttribution() }),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -195,30 +196,18 @@ export function ConsultationForm({
           </select>
         </div>
 
+        {/* Declared source: always shown, optional. The detected source is
+            computed server-side from the session and never overwritten. */}
         <div className="form-field">
           <label className="form-field-label" htmlFor={`${id}-referral`}>
-            How did you first hear about us?
+            How did you first hear about us? <span className="form-field-optional">(optional)</span>
           </label>
-          <select
-            className="form-select"
-            id={`${id}-referral`}
-            name="referral"
-            defaultValue=""
-            aria-invalid={errors.referral ? "true" : undefined}
-            aria-describedby={errors.referral ? `${id}-referral-err` : undefined}
-          >
-            <option value="" disabled>
-              Select one
-            </option>
+          <select className="form-select" id={`${id}-referral`} name="referral" defaultValue="">
+            <option value="">Select one</option>
             {REFERRAL_SOURCES.map((source) => (
               <option key={source}>{source}</option>
             ))}
           </select>
-          {errors.referral && (
-            <p className="form-error" id={`${id}-referral-err`}>
-              {errors.referral}
-            </p>
-          )}
         </div>
 
         <div className="form-field">

@@ -1656,6 +1656,8 @@ main:has(.testimonials-hero) { background: var(--bg-surface); } /* the corners o
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-field { display: flex; flex-direction: column; }
 .form-field-label { font-size: 11px; letter-spacing: 0.08em; color: var(--text-secondary); font-weight: 500; margin-bottom: 5px; display: block; }
+/* "(optional)" next to a label: same line, lighter, so the patient sees at a glance it can be skipped. */
+.form-field-optional { font-weight: 400; color: var(--text-tertiary); letter-spacing: 0; }
 .form-input, .form-select, .form-textarea {
   background: var(--bg-surface);
   border: 0.5px solid var(--border-medium);

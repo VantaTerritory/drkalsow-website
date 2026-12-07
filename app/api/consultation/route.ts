@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { siteConfig } from "@/lib/site-config";
 import { CONSULT_TYPES, HONEYPOT_FIELD, REFERRAL_SOURCES } from "@/lib/contact/form-options";
+import { sanitizeAttribution, type LeadAttribution } from "@/lib/contact/attribution";
+import { classifySource } from "@/lib/contact/source";
 
 /**
  * Consultation requests from /call-our-office.
@@ -35,6 +37,19 @@ function escapeHtml(value: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/** utm_* and click IDs in one line; "—" when the visit carried none. */
+function campaign(a: LeadAttribution | undefined) {
+  if (!a) return "—";
+  const utm = [a.utmSource, a.utmMedium, a.utmCampaign, a.utmTerm, a.utmContent]
+    .filter(Boolean)
+    .join(" / ");
+  const ids = (["gclid", "gbraid", "wbraid", "fbclid", "msclkid"] as const)
+    .filter((k) => a[k])
+    .map((k) => `${k} ${a[k]}`);
+  // No tags is not "direct" or "organic": the detected source says that.
+  return [utm, ...ids].filter(Boolean).join(" · ") || "—";
 }
 
 export async function POST(request: Request) {
@@ -73,12 +88,21 @@ export async function POST(request: Request) {
     !firstName ||
     !lastName ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ||
-    phone.replace(/\D/g, "").length < 7 ||
-    !referral;
+    phone.replace(/\D/g, "").length < 7;
 
   if (invalid) {
     return NextResponse.json({ error: "Please check the form and try again." }, { status: 422 });
   }
+
+  // Lead source. Detected = computed here from the sanitized session
+  // attribution, never taken from the client. Declared = the patient's
+  // optional `referral` answer, kept apart. The site has no consent banner, so there is no
+  // blocked reason to pass. Neither value goes to any third party.
+  const attribution = sanitizeAttribution(payload.attribution);
+  const detected = classifySource(attribution);
+  // Declared = "How did you first hear about us?" (`referral`), optional since
+  // Dec 2026 and only asked when detection is uncertain. Whitelisted above.
+  const declared = referral || "Not answered";
 
   const apiKey = process.env.RESEND_API_KEY;
   const to = process.env.CONTACT_TO_EMAIL;
@@ -98,18 +122,31 @@ export async function POST(request: Request) {
     ["Email", email],
     ["Phone", phone],
     ["Consult", consultType],
-    ["Heard about us", referral],
-    ["Page", source],
+    ["Page submitted", attribution?.page || source],
+    ["Entry page", attribution?.landingPage || "—"],
+    ["Campaign", campaign(attribution)],
+    ["Referrer", attribution?.referrer || "—"],
   ];
+  const sourceRows: [string, string][] = [
+    ["Lead source (detected)", detected.label],
+    ["Detection evidence", detected.evidence],
+    ["Lead source (declared by patient)", declared],
+  ];
+  const rowsHtml = (list: [string, string][], style = "") =>
+    [
+      `<table cellpadding='6' style="font-family:Arial,sans-serif;font-size:14px${style}">`,
+      ...list.map(
+        ([label, value]) =>
+          `<tr><td style="color:#666">${label}</td><td><strong>${escapeHtml(value)}</strong></td></tr>`,
+      ),
+      "</table>",
+    ].join("");
 
   const html = [
+    // Lead source first: it is what the team scans for before anything else.
+    rowsHtml(sourceRows, ";background:#f4f1f6;border-radius:6px;margin-bottom:12px"),
     `<h2 style="font-family:Georgia,serif">${escapeHtml(consultType)} request</h2>`,
-    "<table cellpadding='6' style=\"font-family:Arial,sans-serif;font-size:14px\">",
-    ...rows.map(
-      ([label, value]) =>
-        `<tr><td style="color:#666">${label}</td><td><strong>${escapeHtml(value)}</strong></td></tr>`,
-    ),
-    "</table>",
+    rowsHtml(rows),
     message ? `<p style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(message)}</p>` : "",
     `<p style="color:#888;font-size:12px">Sent from ${siteConfig.meta.url}${source}</p>`,
   ].join("");

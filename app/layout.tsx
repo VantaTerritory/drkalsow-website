@@ -5,6 +5,7 @@ import { siteConfig } from "@/lib/site-config";
 import { buildJsonLd } from "@/lib/seo/schema";
 import { getPage } from "@/lib/seo/pages";
 import { Analytics, AnalyticsNoScript } from "@/components/tracking/analytics";
+import { AttributionCapture } from "@/components/tracking/attribution-capture";
 
 const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         <AnalyticsNoScript />
         {children}
+        <AttributionCapture />
         <Analytics />
       </body>
     </html>
